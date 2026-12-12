@@ -1169,7 +1169,8 @@ status_t HidlCamera3Device::HidlHalInterface::configureStreams(
         // (0x60000): no transfer, no range. It marks the buffers themselves BT.2020 / HLG /
         // limited in the gralloc colour metadata, which the encoder does not read, so the
         // recording came out with primaries and matrix but no transfer characteristic.
-        if (overrideDataSpace == HAL_DATASPACE_STANDARD_BT2020) {
+        if (overrideDataSpace == HAL_DATASPACE_STANDARD_BT2020 &&
+                property_get_bool("ro.camera.oplus_compat", false)) {
             overrideDataSpace = static_cast<android_dataspace>(HAL_DATASPACE_STANDARD_BT2020 |
                     HAL_DATASPACE_TRANSFER_HLG | HAL_DATASPACE_RANGE_LIMITED);
         }
