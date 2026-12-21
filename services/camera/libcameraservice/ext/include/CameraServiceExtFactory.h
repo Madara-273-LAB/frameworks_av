@@ -16,6 +16,7 @@ public:
 
 private:
     static void ensureLoaded();
+    static void load();
     static void* sFunctionTable;   // pointer to function pointer
     static void* sExtObject;        // the real extension object (as void*)
     static int (*sOnTransactFunc)(void*, uint32_t, const Parcel&, Parcel*, uint32_t);

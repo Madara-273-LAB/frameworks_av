@@ -1,6 +1,9 @@
 #include "CameraServiceExtFactory.h"
 #include <dlfcn.h>
+#include <errno.h>
 #include <log/log.h>
+#include <mutex>
+#include <unistd.h>
 
 namespace android {
 
@@ -9,9 +12,16 @@ void* CameraServiceExtFactory::sExtObject = nullptr;
 int (*CameraServiceExtFactory::sOnTransactFunc)(void*, uint32_t, const Parcel&, Parcel*, uint32_t) = nullptr;
 
 void CameraServiceExtFactory::ensureLoaded() {
-    if (sFunctionTable != nullptr) return;
+    static std::once_flag loadFlag;
+    std::call_once(loadFlag, &CameraServiceExtFactory::load);
+}
 
-    const char* libPath = "system_ext/lib64/libcsextimpl.so";
+void CameraServiceExtFactory::load() {
+    // AOSP-based products can use the camera HAL without the optional extension.
+    constexpr char libPath[] = "/system_ext/lib64/libcsextimpl.so";
+    if (access(libPath, F_OK) != 0 && errno == ENOENT) {
+        return;
+    }
     void* handle = dlopen(libPath, RTLD_NOW);
     if (handle == nullptr) {
         ALOGE("CameraServiceExtFactory: dlopen failed: %s", dlerror());
@@ -72,27 +82,26 @@ void* CameraServiceExtFactory::getInstance() {
 
 int CameraServiceExtFactory::onTransact(uint32_t code, const Parcel& data, Parcel* reply, uint32_t flags) {
     ensureLoaded();
-    if (sExtObject == nullptr) {
-        if (sFunctionTable == nullptr) {
-            ALOGE("CameraServiceExtFactory::onTransact: extension not loaded");
-            return -1;
-        }
-        void* actualFunc = *(void**)sFunctionTable;
-        if (actualFunc == nullptr) return -1;
-        typedef void* (*GetObjectFunc)();
-        sExtObject = ((GetObjectFunc)actualFunc)();
-        if (sExtObject == nullptr) {
-            ALOGE("CameraServiceExtFactory: factory returned null");
-            return -1;
-        }
-        ALOGI("CameraServiceExtFactory: real extension object at %p", sExtObject);
+    if (sFunctionTable == nullptr || sOnTransactFunc == nullptr) {
+        return UNKNOWN_TRANSACTION;
     }
 
-    if (sOnTransactFunc == nullptr) {
-        ALOGE("CameraServiceExtFactory::onTransact: no function pointer");
-        return -1;
+    static std::mutex instanceMutex;
+    void* extObject;
+    {
+        std::lock_guard lock(instanceMutex);
+        if (sExtObject == nullptr) {
+            using GetObjectFunc = void* (*)();
+            auto factory = reinterpret_cast<GetObjectFunc>(*static_cast<void**>(sFunctionTable));
+            sExtObject = factory();
+            if (sExtObject == nullptr) {
+                ALOGE("CameraServiceExtFactory: factory returned null");
+                return UNKNOWN_TRANSACTION;
+            }
+        }
+        extObject = sExtObject;
     }
-    return sOnTransactFunc(sExtObject, code, data, reply, flags);
+    return sOnTransactFunc(extObject, code, data, reply, flags);
 }
 
 CameraServiceExtFactory::~CameraServiceExtFactory() {
