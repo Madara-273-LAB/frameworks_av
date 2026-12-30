@@ -20,6 +20,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <inttypes.h>
 #include <getopt.h>
 #include <signal.h>
@@ -1114,9 +1115,13 @@ static status_t recordScreen(const char* fileName) {
  * This is optional, but nice to have.
  */
 static status_t notifyMediaScanner(const char* fileName) {
+    // The URI needs the full path, a relative one makes the scanner walk the root.
+    char path[PATH_MAX];
+    if (realpath(fileName, path) == nullptr) return android::BAD_VALUE;
+
     // need to do allocations before the fork()
     String8 fileUrl("file://");
-    fileUrl.append(fileName);
+    fileUrl.append(path);
 
     const char* kCommand = "/system/bin/am";
     const char* const argv[] = {
